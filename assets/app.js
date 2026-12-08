@@ -317,6 +317,8 @@
     document.title = (q ? '"' + q + '" 검색 결과' : '검색 결과') + ' – OGQ 고객센터';
     kb().then(function (d) {
       var r = q ? searchKb(d, q) : [];
+      // 찾는 글이 없었다는 것을 남긴다 — 운영자 화면 '도움말 구멍'이 이 기록으로 빠진 문서를 찾는다
+      if (q && !r.length) { try { api('track', { kind: 'kb_miss', q: q }).catch(function () { }); } catch (e) { } }
       var link = 'search?query=' + encodeURIComponent(q);
       el.innerHTML = '<aside class="search-results-sidebar"><section class="filters-in-section collapsible-sidebar"><h3 class="collapsible-sidebar-title sidenav-title">유형</h3>' +
         '<ul class="multibrand-filter-list"><li><a href="' + link + '" class="sidenav-item current" aria-current="page"><span class="sidenav-subitem filter-name">모든 유형</span> <span class="sidenav-subitem doc-count">(' + r.length + ')</span></a></li>' +
@@ -333,6 +335,17 @@
           '<div class="no-results"><p>다른 검색어로 찾아보거나 <a href="request">문의를 남겨 주세요</a>.</p></div>') +
         '</section>';
     });
+  }
+
+  /** 챗봇이 남겨 둔 대화 기록을 꺼내 온다(문의를 한 번 보내면 비운다) */
+  function botTranscript() {
+    try {
+      var raw = sessionStorage.getItem('ogq_bot_log');
+      if (!raw) return [];
+      sessionStorage.removeItem('ogq_bot_log');
+      var list = JSON.parse(raw);
+      return Array.isArray(list) ? list.slice(-12) : [];
+    } catch (e) { return []; }
   }
 
   /* ───────── 첨부 (끌어다 놓기 포함) ───────── */
@@ -382,6 +395,11 @@
     var svcSel = $('#svc'), catSel = $('#cat'), body = $('#body');
     var editor = null, lastTpl = '', touched = false;
     var isMobile = /iPhone|iPad|iPod|Android/i.test(navigator.userAgent);
+
+    // 챗봇에서 넘어왔으면 묻던 말을 제목에 미리 넣어 준다(두 번 쓰지 않게)
+    if (qs('from') === 'bot' && qs('q') && $('#subject') && !$('#subject').value) {
+      $('#subject').value = qs('q').slice(0, 120);
+    }
 
     function svcOf(code) { return FORM.services.filter(function (s) { return s.code === code; })[0]; }
     function textToHtml(t) { return String(t).split('\n').map(function (line) { return '<p>' + (line.length ? esc(line) : '&nbsp;') + '</p>'; }).join(''); }
@@ -478,7 +496,8 @@
         return apiRetry('submit', {
           service: svcSel.value, category: catSel.value, name: nick, email: email, fields: { nickname: nick },
           subject: $('#subject').value, body: text, agree: true, website: $('#website').value,
-          files: files, ua: navigator.userAgent, page: location.href, reqId: reqId
+          files: files, ua: navigator.userAgent, page: location.href, reqId: reqId,
+          bot: botTranscript()   // 문의 전에 챗봇과 주고받은 내용(있으면) — 상담원 화면에 내부 메모로 붙는다
         }, function (n) { btn.textContent = '제출 중… 다시 보내는 중 (' + n + ')'; });
       }).then(function (r) {
         $('#reqForm').classList.add('hidden');
